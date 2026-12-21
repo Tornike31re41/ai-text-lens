@@ -108,3 +108,26 @@ test("analyzer keeps every run within the model's limit", async () => {
   assert.ok(r.warnings.includes("fake note"));
   assert.equal(r.mode, "fake");
 });
+
+test("mixed signals when the whole looks human but passages look AI-like", async () => {
+  const { createAnalyzer } = await import("../src/detector.js");
+  const make = (scoreFn) => ({
+    id: "fake", name: "fake", maxTokens: 500, chunkTokens: 400, note: "",
+    load: async () => {},
+    countTokens: (t) => (t.match(/\S+/g) || []).length,
+    score: async (t) => scoreFn(t),
+  });
+  const text = Array.from({ length: 8 }, (_, i) => `Plain human sentence number ${i} about my day.`).join(" ") +
+    " It is important to consider the broader implications here. Ultimately a balanced approach is essential for all. Moreover this fosters meaningful growth.";
+  const long = (t) => (t.match(/\S+/g) || []).length > 40;
+  const aiLike = (t) => /important|balanced|fosters/.test(t);
+  const mixed = await createAnalyzer(make((t) => (long(t) ? 0.06 : aiLike(t) ? 0.9 : 0.1))).analyze(text);
+  assert.equal(mixed.verdict.level, "mixed");
+  assert.match(mixed.warnings[0], /Mixed signals/);
+
+  const human = await createAnalyzer(make(() => 0.06)).analyze(text);
+  assert.equal(human.verdict.level, "human");
+
+  const ai = await createAnalyzer(make(() => 0.9)).analyze(text);
+  assert.equal(ai.verdict.level, "ai");
+});
