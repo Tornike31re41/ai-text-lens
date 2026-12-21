@@ -167,9 +167,10 @@ function show(r) {
   $("verdict").textContent = r.verdict.label;
   $("verdict").className = `verdict ${r.verdict.level}`;
   $("meter-fill").style.width = `${pct}%`;
-  $("meter-fill").style.background = colorFor(r.overall, 1);
+  $("meter-fill").style.background = r.verdict.level === "mixed" ? "#d9822b" : colorFor(r.overall, 1);
   $("summary").textContent =
-    `Estimated chance this text was written by AI. ${r.words} words checked` +
+    (r.verdict.level === "mixed" ? `${r.flagged} passages look AI-like. ` : "") +
+    `Estimated chance the whole text was written by AI. ${r.words} words checked` +
     (r.chunks > 1 ? ` in ${r.chunks} parts` : "") +
     ` with ${r.modelName}.`;
 

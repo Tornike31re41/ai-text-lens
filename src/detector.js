@@ -25,7 +25,8 @@ export const MODEL_INFO = {
 };
 
 export const SHORT_TEXT_WORDS = 80;
-const MAX_SENTENCE_RUNS = 60; // above this, sentences are scored in groups to stay fast
+const MAX_SENTENCE_RUNS = 60;
+const FLAG_AT = 0.7; // a passage scoring at least this counts as "strongly AI-like" // above this, sentences are scored in groups to stay fast
 
 /** Fast mode: small model on ONNX Runtime WebAssembly. */
 export function createFastBackend(deps) {
@@ -170,7 +171,18 @@ export function createAnalyzer(backend) {
       await tick();
     }
 
+    // Mixed signals: the whole text reads as human, but several passages look strongly AI-like.
+    // (Common with "humanized" AI text, or human writing with AI-written parts pasted in.)
+    const flagged = sentences.filter((s, i) => perSentence[i] != null && perSentence[i] >= FLAG_AT && countWords(s.text) >= 4);
+    const flaggedWords = flagged.reduce((n, s) => n + countWords(s.text), 0);
+    const mixed = overall < 0.5 && (flagged.length >= 3 || flaggedWords >= 0.25 * words);
+
     const warnings = [];
+    if (mixed) {
+      warnings.push(
+        `Mixed signals: the text as a whole looks human (${Math.round(overall * 100)}%), but ${flagged.length} ${flagged.length === 1 ? "passage looks" : "passages look"} strongly AI-like (listed below). This can happen when AI text is edited or "humanized", or when only parts were written with AI. Read those parts closely.`,
+      );
+    }
     if (words < SHORT_TEXT_WORDS) {
       warnings.push(`This text is short (${words} words). Results under ${SHORT_TEXT_WORDS} words are much less reliable.`);
     }
@@ -184,7 +196,8 @@ export function createAnalyzer(backend) {
 
     return {
       overall,
-      verdict: verdict(overall),
+      verdict: mixed ? { level: "mixed", label: "Mixed signals" } : verdict(overall),
+      flagged: flagged.length,
       words,
       sentences: sentences.map((s, i) => ({ ...s, score: perSentence[i] })),
       chunks: chunks.length,
