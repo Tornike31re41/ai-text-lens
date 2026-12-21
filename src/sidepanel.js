@@ -1,6 +1,6 @@
 import * as ort from "onnxruntime-web/wasm";
 import { Tokenizer } from "@huggingface/tokenizers";
-import { createDetector, DEFAULT_BASE, MODEL_INFO, SHORT_TEXT_WORDS } from "./detector.js";
+import { createAnalyzer, createFastBackend, DEFAULT_BASE, MODEL_INFO, SHORT_TEXT_WORDS } from "./detector.js";
 import { countWords } from "./sentences.js";
 
 // ONNX Runtime's WebAssembly files ship inside the extension (extensions may not load remote code).
@@ -43,8 +43,28 @@ async function fetchJson(url) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-const { modelBase } = await chrome.storage.local.get("modelBase"); // only set by the test script
-const detector = createDetector({ ort, Tokenizer, fetchBytes, fetchJson, base: modelBase || DEFAULT_BASE });
+// Test-only overrides (set by the automated test, never by users).
+const testConfig = await chrome.storage.local.get(["modelBase", "accurateHost", "accurateDevice"]);
+
+const analyzers = {
+  fast: createAnalyzer(createFastBackend({ ort, Tokenizer, fetchBytes, fetchJson, base: testConfig.modelBase || DEFAULT_BASE })),
+  accurate: null, // created on first use, so its 1.7 GB model and libraries load only if wanted
+};
+
+async function getAnalyzer(mode) {
+  if (mode === "fast") return analyzers.fast;
+  if (!analyzers.accurate) {
+    const { createAccurateBackend } = await import("./accurate.js");
+    analyzers.accurate = createAnalyzer(
+      createAccurateBackend({
+        wasmBase: chrome.runtime.getURL("lib/tjs/"),
+        device: testConfig.accurateDevice || "webgpu",
+        host: testConfig.accurateHost,
+      }),
+    );
+  }
+  return analyzers.accurate;
+}
 
 // ---------- UI ----------
 
@@ -54,6 +74,10 @@ const checkBtn = $("check");
 const status = $("status");
 const bar = $("bar");
 const results = $("results");
+const modeButtons = document.querySelectorAll("[data-mode]");
+
+let mode = (await chrome.storage.local.get("mode")).mode || "fast";
+let running = false;
 
 input.addEventListener("input", updateCount);
 checkBtn.addEventListener("click", () => run(input.value));
@@ -63,11 +87,32 @@ $("clear").addEventListener("click", () => {
   updateCount();
   input.focus();
 });
+for (const b of modeButtons) b.addEventListener("click", () => setMode(b.dataset.mode));
+
+async function setMode(next, { save = true } = {}) {
+  if (next === "accurate" && !testConfig.accurateDevice) {
+    const { checkWebGPU } = await import("./accurate.js");
+    const gpu = await checkWebGPU();
+    if (!gpu.ok) {
+      $("mode-help").textContent = `Accurate mode can't run here: ${gpu.reason} It needs Chrome or Edge with WebGPU and a graphics card. Using Fast mode.`;
+      next = "fast";
+    }
+  }
+  mode = next;
+  for (const b of modeButtons) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+  if (mode === "accurate") {
+    $("mode-help").textContent =
+      "Accurate: a much bigger model that is harder to fool. First use downloads about 1.7 GB, needs a graphics card, and uses several GB of memory.";
+  } else if (!$("mode-help").textContent.startsWith("Accurate mode can't")) {
+    $("mode-help").textContent = "Fast: small 77 MB model that works on any computer, but misses more AI text.";
+  }
+  if (save) await chrome.storage.local.set({ mode });
+}
 
 function updateCount() {
   const n = countWords(input.value);
   $("count").textContent = n ? `${n} words${n < SHORT_TEXT_WORDS ? " · add more text for a reliable result" : ""}` : "";
-  checkBtn.disabled = n === 0;
+  checkBtn.disabled = n === 0 || running;
 }
 
 function setStatus(text, progress) {
@@ -77,35 +122,43 @@ function setStatus(text, progress) {
   if (progress != null) bar.value = progress;
 }
 
-let running = false;
+const mb = (bytes) => Math.round(bytes / 1e6).toLocaleString();
+
 async function run(text) {
   if (running || !text.trim()) return;
   running = true;
   checkBtn.disabled = true;
+  for (const b of modeButtons) b.disabled = true;
   results.hidden = true;
   try {
-    const report = await detector.analyze(text, (p) => {
+    const analyzer = await getAnalyzer(mode);
+    const report = await analyzer.analyze(text, (p) => {
       if (p.phase === "tokenizer") setStatus("Preparing the detector…");
       if (p.phase === "download")
-        setStatus(`Downloading the detector (one time, ${MODEL_INFO.sizeMB} MB): ${Math.round((100 * p.loaded) / p.total)}%`, p.loaded / p.total);
-      if (p.phase === "load") setStatus("Starting the detector…");
+        setStatus(`Downloading the detector (one time): ${mb(p.loaded)} of ${mb(p.total)} MB`, p.loaded / p.total);
+      if (p.phase === "load") setStatus(mode === "accurate" ? "Starting the detector on your graphics card… (can take a minute)" : "Starting the detector…");
       if (p.phase === "analyze") setStatus(`Checking the text… ${p.done}/${p.total}`, p.done / p.total);
     });
     setStatus("");
     show(report);
   } catch (err) {
     console.error(err);
-    setStatus(`Something went wrong: ${err.message || err}. Check your internet connection for the first download, then try again.`);
+    const hint =
+      mode === "accurate"
+        ? " If your computer ran out of memory, close other tabs or switch to Fast mode."
+        : " Check your internet connection for the first download, then try again.";
+    setStatus(`Something went wrong: ${err.message || err}.${hint}`);
   } finally {
     running = false;
+    for (const b of modeButtons) b.disabled = false;
     updateCount();
   }
 }
 
-function colorFor(p) {
+function colorFor(p, alpha = 0.28) {
   // green (human) -> amber -> red (AI)
   const hue = 130 - 130 * Math.min(Math.max(p, 0), 1);
-  return `hsla(${hue}, 85%, 50%, 0.28)`;
+  return `hsla(${hue}, 85%, 50%, ${alpha})`;
 }
 
 function show(r) {
@@ -114,13 +167,13 @@ function show(r) {
   $("verdict").textContent = r.verdict.label;
   $("verdict").className = `verdict ${r.verdict.level}`;
   $("meter-fill").style.width = `${pct}%`;
-  $("meter-fill").style.background = colorFor(r.overall).replace("0.28", "1");
+  $("meter-fill").style.background = colorFor(r.overall, 1);
   $("summary").textContent =
     `Estimated chance this text was written by AI. ${r.words} words checked` +
-    (r.chunks > 1 ? ` in ${r.chunks} parts.` : ".");
+    (r.chunks > 1 ? ` in ${r.chunks} parts` : "") +
+    ` with ${r.modelName}.`;
 
-  const warn = $("warnings");
-  warn.replaceChildren(
+  $("warnings").replaceChildren(
     ...r.warnings.map((w) => {
       const li = document.createElement("li");
       li.textContent = w;
@@ -128,8 +181,7 @@ function show(r) {
     }),
   );
 
-  const view = $("highlighted");
-  view.replaceChildren(
+  $("highlighted").replaceChildren(
     ...r.sentences.map((s) => {
       const span = document.createElement("span");
       span.textContent = s.text;
@@ -149,7 +201,8 @@ function show(r) {
   $("top").replaceChildren(
     ...top.map((s) => {
       const li = document.createElement("li");
-      li.textContent = `${Math.round(s.score * 100)}% · “${s.text.trim().slice(0, 160)}${s.text.trim().length > 160 ? "…" : ""}”`;
+      const t = s.text.trim();
+      li.textContent = `${Math.round(s.score * 100)}% · “${t.slice(0, 160)}${t.length > 160 ? "…" : ""}”`;
       return li;
     }),
   );
@@ -173,5 +226,7 @@ async function takePending() {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "session" && changes.pending?.newValue) takePending();
 });
+
+await setMode(mode, { save: false });
 takePending();
 updateCount();
