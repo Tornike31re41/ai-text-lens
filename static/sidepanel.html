@@ -17,6 +17,11 @@
 
     <main>
       <label for="input" class="label">Paste text, or select text on any page and right-click → <b>Check selected text for AI writing</b></label>
+      <div class="modes" role="group" aria-label="Detector mode">
+        <button type="button" data-mode="fast" aria-pressed="true">Fast</button>
+        <button type="button" data-mode="accurate" aria-pressed="false">Accurate</button>
+      </div>
+      <p id="mode-help" class="muted mode-help"></p>
       <textarea id="input" rows="8" placeholder="Paste a paragraph or more here…"></textarea>
       <div class="row">
         <span id="count" class="muted"></span>
@@ -56,13 +61,20 @@
         <details class="card">
           <summary>How this works</summary>
           <p>
-            AI Text Lens uses an open-source model (Ettin 68M, fine-tuned to tell human from AI-written English text) that runs
-            inside your browser. The first check downloads it once (77 MB); after that it works offline and your text never
-            leaves your computer.
+            AI Text Lens runs open-source detector models inside your browser, so your text never leaves your computer. Each
+            model downloads once and is then cached.
           </p>
           <p>
-            The model is calibrated so that a 50% score wrongly flags about 5 in 100 human-written texts. Sentence colours show
-            which parts the model finds most AI-like; single sentences are much less reliable than the overall score.
+            <b>Fast mode</b> uses Ettin 68M (77 MB), which runs on any computer. It is calibrated so that a 50% score wrongly
+            flags about 5 in 100 human-written texts, but it misses a lot of paraphrased or "humanized" AI text.
+          </p>
+          <p>
+            <b>Accurate mode</b> uses the Desklib AI Text Detector (DeBERTa-v3-large, about 1.7 GB), which led the RAID
+            benchmark for AI detection when it was released. It runs on your graphics card with WebGPU.
+          </p>
+          <p>
+            Sentence colours show which parts the model finds most AI-like; single sentences are much less reliable than the
+            overall score.
           </p>
           <p>Use the result as a reason to look closer or ask questions, never as proof that someone used AI.</p>
         </details>

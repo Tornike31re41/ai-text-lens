@@ -89,3 +89,7 @@ progress { width: 100%; height: 8px; }
 .sentence { border-radius: 3px; padding: 1px 0; }
 details summary { cursor: pointer; font-weight: 600; }
 details p { font-size: 13px; color: var(--muted); }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 10px; background: var(--border); }
+.modes button { background: transparent; color: var(--muted); font-weight: 600; }
+.modes button[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15); }
+.mode-help { margin: -4px 0 0; }
