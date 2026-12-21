@@ -1,0 +1,19 @@
+{
+  "name": "ai-text-lens",
+  "version": "0.1.0",
+  "description": "Browser extension that checks text for signs of AI writing, privately and on-device.",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@huggingface/tokenizers": "^0.2.0",
+    "onnxruntime-web": "1.22"
+  },
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}
