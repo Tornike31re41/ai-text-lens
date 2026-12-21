@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI Text Lens</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/48.png" alt="" width="28" height="28" />
+      <div>
+        <h1>AI Text Lens</h1>
+        <p class="tagline">Checks text for signs of AI writing. Runs on your computer, nothing is uploaded.</p>
+      </div>
+    </header>
+
+    <main>
+      <label for="input" class="label">Paste text, or select text on any page and right-click → <b>Check selected text for AI writing</b></label>
+      <textarea id="input" rows="8" placeholder="Paste a paragraph or more here…"></textarea>
+      <div class="row">
+        <span id="count" class="muted"></span>
+        <span class="spacer"></span>
+        <button id="clear" class="ghost" type="button">Clear</button>
+        <button id="check" type="button" disabled>Check text</button>
+      </div>
+
+      <div id="status" hidden>
+        <p id="status-text"></p>
+        <progress id="bar" max="1" value="0" hidden></progress>
+      </div>
+
+      <section id="results" hidden>
+        <div class="card">
+          <div class="score-row">
+            <span id="score" class="score">–</span>
+            <span id="verdict" class="verdict"></span>
+          </div>
+          <div class="meter"><div id="meter-fill"></div></div>
+          <p id="summary" class="muted"></p>
+        </div>
+
+        <ul id="warnings" class="warnings"></ul>
+
+        <div id="top-wrap" class="card">
+          <h2>Most AI-like sentences</h2>
+          <ol id="top"></ol>
+        </div>
+
+        <div class="card">
+          <h2>Sentence by sentence</h2>
+          <div class="legend"><span class="sw human"></span>human-like <span class="sw mid"></span>unclear <span class="sw ai"></span>AI-like · hover a sentence for its score</div>
+          <div id="highlighted" class="highlighted"></div>
+        </div>
+
+        <details class="card">
+          <summary>How this works</summary>
+          <p>
+            AI Text Lens uses an open-source model (Ettin 68M, fine-tuned to tell human from AI-written English text) that runs
+            inside your browser. The first check downloads it once (77 MB); after that it works offline and your text never
+            leaves your computer.
+          </p>
+          <p>
+            The model is calibrated so that a 50% score wrongly flags about 5 in 100 human-written texts. Sentence colours show
+            which parts the model finds most AI-like; single sentences are much less reliable than the overall score.
+          </p>
+          <p>Use the result as a reason to look closer or ask questions, never as proof that someone used AI.</p>
+        </details>
+      </section>
+    </main>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>
