@@ -10,7 +10,17 @@ Select text on any web page, right-click → **Check selected text for AI writin
 - the three most AI-like sentences
 - honest warnings: when the text is too short, not English, or when the result shouldn't be trusted
 
-Works in Chrome, Edge, Brave and other Chromium browsers (version 116+).
+Two modes:
+
+| | Fast | Accurate |
+|---|---|---|
+| Model | Ettin 68M | Desklib AI Text Detector (DeBERTa-v3-large) |
+| Download (once) | 77 MB | about 1.7 GB |
+| Runs on | any computer (WebAssembly) | graphics card (WebGPU) |
+| Best for | quick checks | a second opinion, paraphrased or "humanized" AI text |
+
+Works in Chrome, Edge, Brave and other Chromium browsers (version 116+). Accurate mode needs WebGPU and a graphics card;
+if it can't run, the extension says why and stays in Fast mode.
 
 ## Why
 
@@ -25,20 +35,26 @@ speakers far more often. AI Text Lens tries to do this more fairly:
 
 ## How it works
 
-1. The extension uses **Ettin 68M**, an open-source encoder from Johns Hopkins University fine-tuned to tell human from
-   AI-written English text ([Deckard618/textdet](https://huggingface.co/Deckard618/textdet), MIT license, 77 MB). It is
-   downloaded once on first use and cached; after that, checks work offline.
-2. Text is tokenized with [Tokenizers.js](https://github.com/huggingface/tokenizers.js) and run through
-   [ONNX Runtime Web](https://onnxruntime.ai/) (WebAssembly) in the side panel.
-3. **Overall score:** the text is split into chunks of about 400 tokens (the model reads at most 512); each chunk is scored
-   and the results are averaged, weighted by length.
-4. **Sentence scores:** each sentence is scored together with its neighbours (for context), so the panel can colour the text.
-5. The model is calibrated so that a 50% score wrongly flags about 5% of human-written texts.
+1. **Fast mode** uses **Ettin 68M**, an open-source encoder from Johns Hopkins University fine-tuned to tell human from
+   AI-written English text ([Deckard618/textdet](https://huggingface.co/Deckard618/textdet), MIT license, 77 MB). Text
+   is tokenized with [Tokenizers.js](https://github.com/huggingface/tokenizers.js) and run through
+   [ONNX Runtime Web](https://onnxruntime.ai/) (WebAssembly).
+2. **Accurate mode** uses the **Desklib AI Text Detector v1.01** (DeBERTa-v3-large, MIT license), which led the
+   [RAID benchmark](https://raid-bench.xyz/leaderboard) for AI-text detection when it was released. It runs with
+   [Transformers.js](https://github.com/huggingface/transformers.js) on WebGPU, using the ONNX export
+   [GabeuxDev/ai-text-detector-v1.01-onnx](https://huggingface.co/GabeuxDev/ai-text-detector-v1.01-onnx). Its code is
+   loaded only when you switch to Accurate mode.
+3. Each model is downloaded once and cached; after that, checks work offline. Model versions are pinned.
+4. **Overall score:** the text is split into chunks the model can read whole (about 400 tokens in Fast mode, 600 in
+   Accurate mode); each chunk is scored and the results are averaged, weighted by length.
+5. **Sentence scores:** each sentence is scored together with its neighbours (for context), so the panel can colour the text.
+6. Fast mode is calibrated so that a 50% score wrongly flags about 5% of human-written texts.
 
 ```
 right-click → background.js (service worker) → side panel
                                                  ├─ sentences.js   split text into sentences
-                                                 ├─ detector.js    tokenize → ONNX model → probabilities
+                                                 ├─ detector.js    analysis + Fast mode (ONNX Runtime, WebAssembly)
+                                                 ├─ accurate.js    Accurate mode (Transformers.js, WebGPU)
                                                  └─ sidepanel.js   UI, download progress, highlighting
 ```
 
@@ -68,7 +84,8 @@ repository) and a `model.onnx` built with `python3 scripts/make_test_model.py`.
 
 - English only.
 - Short texts (under ~80 words) are unreliable.
-- Paraphrased or heavily edited AI text is often missed.
+- Paraphrased, "humanized" or heavily edited AI text is often missed, especially in Fast mode.
+- Accurate mode needs a graphics card with WebGPU and several GB of memory.
 - Single-sentence scores are much less reliable than the overall score.
 - No detector is accurate enough to prove someone used AI. Use results to start a conversation, not to accuse.
 
