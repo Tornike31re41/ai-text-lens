@@ -83,3 +83,28 @@ test("empty text is rejected", async () => {
   const detector = createDetector({ ort, Tokenizer, fetchBytes: async () => new Uint8Array(), fetchJson: async () => ({}) });
   await assert.rejects(detector.analyze("   "), /no text/);
 });
+
+test("analyzer keeps every run within the model's limit", async () => {
+  const { createAnalyzer } = await import("../src/detector.js");
+  const seen = [];
+  const backend = {
+    id: "fake",
+    name: "fake",
+    maxTokens: 50,
+    chunkTokens: 30,
+    note: "fake note",
+    load: async () => {},
+    countTokens: (t) => (t.match(/\S+/g) || []).length,
+    score: async (t) => {
+      seen.push(backend.countTokens(t));
+      return 0.9;
+    },
+  };
+  const text = "One two three four five. ".repeat(20) + "word ".repeat(300);
+  const r = await createAnalyzer(backend).analyze(text);
+  assert.ok(seen.every((n) => n <= 46), `a run exceeded the limit: ${Math.max(...seen)}`);
+  assert.equal(r.verdict.level, "ai");
+  assert.ok(r.chunks > 1);
+  assert.ok(r.warnings.includes("fake note"));
+  assert.equal(r.mode, "fake");
+});
